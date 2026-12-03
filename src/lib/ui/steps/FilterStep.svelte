@@ -131,8 +131,8 @@
 	<p class="mt-2 text-xs text-muted">
 		Deleting is permanent. Want a copy first? claude.ai can export your data from its
 		<a href="https://claude.ai/settings" target="_blank" rel="noopener" class="underline">
-			settings</a
-		>.
+			settings
+		</a>.
 	</p>
 
 	{#snippet actions()}
