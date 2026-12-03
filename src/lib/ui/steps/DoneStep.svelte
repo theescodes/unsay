@@ -41,9 +41,9 @@
 	<ul class="space-y-1 text-sm">
 		{#each lines as [outcome, text] (outcome)}
 			<li>
-				<strong class={[outcome === 'deleted' && 'text-ok']}
-					>{count(counts[outcome], 'chat')}</strong
-				>
+				<strong class={[outcome === 'deleted' && 'text-ok']}>
+					{count(counts[outcome], 'chat')}
+				</strong>
 				{text}
 			</li>
 		{/each}
