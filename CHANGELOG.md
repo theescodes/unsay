@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.2](https://github.com/theescodes/unsay/compare/v1.0.1...v1.0.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **deps:** update cross-spawn and fast-uri in the lockfile ([44b7105](https://github.com/theescodes/unsay/commit/44b71051bef09122e724fb58ad53a9ad3864ddad))
+
 ## [1.0.1](https://github.com/theescodes/unsay/compare/v1.0.0...v1.0.1) (2026-11-14)
 
 
