@@ -113,11 +113,12 @@ describe('DiagnosticsRecorder', () => {
 		await api.listConversations(ORG);
 
 		const { requests, answers } = recorder.snapshot();
-		expect(requests[LIST]).toMatchObject({ 200: 4 });
+		expect(requests[LIST]).toMatchObject({ 200: 6 });
 		expect(answers[LIST]).toMatchObject({
-			items: 'object 149',
-			pages: [100, 49],
-			fields: { uuid: 'uuid 149', is_starred: 'false 149', project: 'null 149' }
+			// Each page after the first repeats one chat.
+			items: 'object 151',
+			pages: [100, 50, 1],
+			fields: { uuid: 'uuid 151', is_starred: 'false 151', project: 'null 151' }
 		});
 	});
 

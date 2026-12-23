@@ -171,12 +171,16 @@ done screen has to say this, or users will think the delete failed.
 
 ## Known limits of the list read
 
-The list is read with `limit`/`offset`. If the order changes during a read (a chat gets new
-activity and moves to the top), one page can repeat an item and a chat can be skipped.
-`listConversations` drops repeats by id. A skipped chat is harmless in the first read of a run
-(it is treated as gone and not deleted), but in the verification read it would be reported as
-deleted. That needs activity in another tab during the few requests of a re-read, so it is
-accepted for now.
+The list is read with `limit`/`offset`, so a chat can be skipped when the order changes during a
+read: another chat is deleted, or this one gets new activity and moves to the top. In the
+verification read, a skipped chat would be reported as deleted.
+
+`listConversations` therefore starts each page on the last chat of the page before. If another chat
+is there, the list moved, and it is read again, up to three times; a list that still moves is taken
+as last read. That chat is counted twice in the diagnostics' `items`, `pages` and `fields`.
+
+The read ends at a page with nothing after the shared chat, not at a page shorter than 100, so a
+lower page limit on claude.ai's side can't cut the list short. The price is one more request.
 
 ## Page integration
 

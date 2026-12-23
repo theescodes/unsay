@@ -22,6 +22,8 @@ export interface ClaudeApi {
 }
 
 export const PAGE_SIZE = 100;
+/** How often to read a list that keeps changing before taking it as it is. */
+const MAX_READS = 3;
 const TIMEOUT_MS = 20_000;
 
 /**
@@ -78,26 +80,52 @@ export function createClaudeApi(
 		return parseOrThrow(schema, body, path);
 	}
 
+	/**
+	 * One read of the list. Each page starts on the last chat of the page before: if another chat
+	 * is there, the list moved in between (a chat deleted, or used and so back at the top) and one
+	 * may have been skipped. With `stopIfMoved` the read then ends with null.
+	 *
+	 * The end is a page with nothing after that shared chat, not a page shorter than PAGE_SIZE:
+	 * claude.ai may cap pages below the limit we ask for.
+	 */
+	async function readList(
+		orgId: string,
+		options: { signal?: AbortSignal; onPage?: (loaded: number) => void; stopIfMoved: boolean }
+	): Promise<Conversation[] | null> {
+		const byId = new Map<string, Conversation>();
+		let offset = 0;
+		let shared: string | null = null;
+		for (;;) {
+			const path = `/organizations/${orgId}/chat_conversations?limit=${PAGE_SIZE}&offset=${offset}`;
+			const page = await getJson(path, z.array(conversationSchema), options.signal);
+			if (options.stopIfMoved && shared !== null && page[0]?.uuid !== shared) return null;
+			const before = byId.size;
+			// Keyed by id: the shared chat, or one that moved, would otherwise show up twice.
+			for (const conversation of page) byId.set(conversation.uuid, conversation);
+			if (byId.size > before) options.onPage?.(byId.size);
+			const last = page.at(-1);
+			if (!last || (shared !== null && page.length === 1)) return [...byId.values()];
+			// More than the shared chat, yet nothing new: the offset is being ignored. Without this
+			// guard we would loop forever.
+			if (byId.size === before) {
+				throw new ApiChangedError(path, 'paging does not advance (offset ignored?)');
+			}
+			shared = last.uuid;
+			offset += page.length - 1;
+		}
+	}
+
 	return {
 		listOrganizations: (signal) => getJson('/organizations', z.array(organizationSchema), signal),
 
 		async listConversations(orgId, { signal, onPage } = {}) {
-			const byId = new Map<string, Conversation>();
-			for (let offset = 0; ; offset += PAGE_SIZE) {
-				const path = `/organizations/${orgId}/chat_conversations?limit=${PAGE_SIZE}&offset=${offset}`;
-				const page = await getJson(path, z.array(conversationSchema), signal);
-				const before = byId.size;
-				// Keyed by id: a chat that moves up while we page (someone writes in it) would
-				// otherwise show up twice.
-				for (const conversation of page) byId.set(conversation.uuid, conversation);
-				onPage?.(byId.size);
-				if (page.length < PAGE_SIZE) return [...byId.values()];
-				// A full page with nothing new means the offset is being ignored; without this
-				// guard we would loop forever.
-				if (byId.size === before) {
-					throw new ApiChangedError(path, 'paging does not advance (offset ignored?)');
-				}
+			for (let read = 1; read < MAX_READS; read++) {
+				const chats = await readList(orgId, { signal, onPage, stopIfMoved: true });
+				if (chats) return chats;
 			}
+			// Still moving: take the last read as it is. Never mix in chats from the earlier ones,
+			// whose dates and stars may be out of date by now.
+			return (await readList(orgId, { signal, onPage, stopIfMoved: false })) ?? [];
 		},
 
 		async deleteMany(orgId, ids) {

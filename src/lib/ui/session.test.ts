@@ -421,8 +421,9 @@ describe('diagnostics', () => {
 			},
 			answers: {
 				'GET /organizations/…/chat_conversations': {
-					items: 'object 5',
-					fields: { name: 'string 5', project: 'null 4, object 1', 'project.name': 'string 1' }
+					// The page that ends the list repeats its last chat.
+					items: 'object 6',
+					fields: { name: 'string 6', project: 'null 5, object 1', 'project.name': 'string 1' }
 				}
 			}
 		});
@@ -441,7 +442,7 @@ describe('diagnostics', () => {
 		expect(session.step.kind).toBe('filter');
 		expect(JSON.parse(session.diagnostics())).toMatchObject({
 			lastError: '503 /organizations/…/chat_conversations?limit=100&offset=0',
-			requests: { 'GET /organizations/…/chat_conversations': { 200: 1, 503: 1 } }
+			requests: { 'GET /organizations/…/chat_conversations': { 200: 2, 503: 1 } }
 		});
 	});
 });
