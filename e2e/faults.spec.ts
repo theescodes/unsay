@@ -76,10 +76,26 @@ test.describe('when claude.ai misbehaves', () => {
 		await expect(claude.heading('Stopped')).toBeVisible();
 		await expect(claude.panel.getByText('50 chats deleted')).toBeVisible();
 		await expect(
-			claude.panel.getByText('70 chats not touched: the run was cancelled first')
+			claude.panel.getByText('70 chats not touched: the run stopped first')
 		).toBeVisible();
 		expect(claude.fake.deleteCalls()).toHaveLength(1);
 		expect(claude.fake.conversations(ORG)).toHaveLength(70);
+	});
+
+	test('keeps the results and the receipt when the check afterwards fails', async ({ claude }) => {
+		claude.allowConsoleError(/^\[Unsay\] the run stopped early/);
+		claude.allowConsoleError(/status of 401/);
+		await claude.open({ chats: [chat(1, 40), chat(2, 41), chat(3, 42)] });
+		claude.fake.beforeRequest = (call) => {
+			if (DELETE_MANY.test(call.path)) claude.fake.fail('GET', /\/chat_conversations$/, 401);
+		};
+
+		await reviewAll(claude, 3);
+		await claude.confirmAndDelete(3);
+		await expect(claude.heading('Stopped')).toBeVisible();
+		await expect(claude.panel.getByText(/^3 chats probably deleted/)).toBeVisible();
+		await expect(claude.panel.getByText('Not logged in.')).toBeVisible();
+		await expect(claude.panel.getByRole('link', { name: /Download receipt/ })).toBeVisible();
 	});
 
 	test('changes after the review are respected', async ({ claude }) => {

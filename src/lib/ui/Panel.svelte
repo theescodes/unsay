@@ -4,6 +4,7 @@
 	import Button from './components/Button.svelte';
 	import StepLayout from './components/StepLayout.svelte';
 	import { buttonClass } from './components/styles';
+	import TechnicalDetails from './components/TechnicalDetails.svelte';
 	import { count } from './format';
 	import type { SweepSession } from './session.svelte';
 	import ConfirmStep from './steps/ConfirmStep.svelte';
@@ -40,7 +41,7 @@
 			case 'running':
 				return 'Deleting';
 			case 'done':
-				return step.result.cancelled ? 'Stopped' : 'Done';
+				return step.result.cancelled || step.problem ? 'Stopped' : 'Done';
 			case 'error':
 				return step.text.title;
 		}
@@ -97,17 +98,18 @@
 	{:else if step.kind === 'running'}
 		<ProgressStep {session} progress={step.progress} cancelling={step.cancelling} />
 	{:else if step.kind === 'done'}
-		<DoneStep {session} result={step.result} swept={step.swept} ondiagnostics={showDiagnostics} />
+		<DoneStep
+			{session}
+			result={step.result}
+			swept={step.swept}
+			problem={step.problem}
+			ondiagnostics={showDiagnostics}
+		/>
 	{:else}
 		<StepLayout>
 			<p class="text-sm">{step.text.detail}</p>
 			<p class="mt-2 text-sm text-muted">{step.text.consequence}</p>
-			{#if step.text.technical}
-				<details class="mt-4 text-xs text-muted">
-					<summary class="cursor-pointer">Technical details</summary>
-					<pre class="mt-2 font-mono whitespace-pre-wrap">{step.text.technical}</pre>
-				</details>
-			{/if}
+			<TechnicalDetails text={step.text.technical} />
 			{#snippet actions()}
 				<Button variant="ghost" class="me-auto" onclick={showDiagnostics}>Diagnostics</Button>
 				<Button onclick={() => session.refresh()}>Try again</Button>

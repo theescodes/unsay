@@ -67,6 +67,7 @@ const none = {
 	'skipped-changed': [],
 	'skipped-starred': [],
 	failed: [],
+	unverified: [],
 	'not-attempted': []
 } satisfies Record<Outcome, number[]>;
 
@@ -252,6 +253,82 @@ describe('runSweep: failures', () => {
 		fake.fail('DELETE', new RegExp(`${id(2)}$`), 500, { times: 99 });
 		const result = await sweep(fake, range(1, 3).map(target));
 		expectOutcomes(result, { ...none, deleted: [1, 3], failed: [2] });
+	});
+});
+
+describe('runSweep: giving up', () => {
+	const LIST = /\/chat_conversations$/;
+
+	it.each([401, 429])('stops at once when claude.ai refuses everything with %i', async (status) => {
+		const fake = claude(200);
+		fake.fail('POST', DELETE_MANY, status, { times: 999 });
+		const result = await sweep(fake, range(1, 200).map(target), { deleteLast: id(200) });
+		expect(result.error).toMatchObject({ status });
+		expect(result.cancelled).toBe(false);
+		expectOutcomes(result, { ...none, failed: range(1, 50), 'not-attempted': range(51, 200) });
+		expect(fake.deleteCalls()).toHaveLength(status === 429 ? MAX_ATTEMPTS : 1);
+	});
+
+	it('stops after several chats in a row failed', async () => {
+		const fake = claude(200);
+		fake.fail('POST', DELETE_MANY, 403, { times: 999 });
+		fake.fail('DELETE', DELETE_ONE, 403, { times: 999 });
+		const result = await sweep(fake, range(1, 200).map(target));
+		expect(result.error).toMatchObject({ status: 403 });
+		expect(fake.deleteCalls().length).toBeLessThan(10);
+		expect(remaining(fake)).toHaveLength(200);
+	});
+
+	it('does not count chats that are gone already as failures', async () => {
+		const fake = claude(20);
+		fake.fail('POST', DELETE_MANY, 400);
+		fake.fail('DELETE', DELETE_ONE, 404, { times: 10 });
+		const result = await sweep(fake, range(1, 20).map(target));
+		expect(result.error).toBeNull();
+		expectOutcomes(result, { ...none, deleted: range(1, 20) });
+	});
+
+	it('says what it could not verify, and leaves the open chat alone', async () => {
+		const fake = claude(60);
+		fake.beforeRequest = (call) => {
+			if (DELETE_MANY.test(call.path)) fake.fail('GET', LIST, 401, { times: 99 });
+		};
+		const result = await sweep(fake, range(1, 60).map(target), { deleteLast: id(60) });
+		expect(result.error).toMatchObject({ status: 401 });
+		expectOutcomes(result, { ...none, unverified: range(1, 59), 'not-attempted': [60] });
+	});
+
+	it('keeps the verified outcomes when only the last check fails', async () => {
+		const fake = claude(3);
+		fake.beforeRequest = (call) => {
+			if (call.method === 'DELETE') fake.fail('GET', LIST, 401, { times: 99 });
+		};
+		const result = await sweep(fake, range(1, 3).map(target), { deleteLast: id(3) });
+		expectOutcomes(result, { ...none, deleted: [1, 2], unverified: [3] });
+	});
+
+	it('keeps the first verification when the one after the retry fails', async () => {
+		const fake = claude(3);
+		fake.stubborn.add(id(2));
+		fake.beforeRequest = (call) => {
+			if (call.method === 'DELETE') fake.fail('GET', LIST, 401, { times: 99 });
+		};
+		const result = await sweep(fake, range(1, 3).map(target));
+		expectOutcomes(result, { ...none, deleted: [1, 3], unverified: [2] });
+	});
+
+	it('does not call a chat untouched that a cancelled, unverified batch held', async () => {
+		const fake = claude(3);
+		const controller = new AbortController();
+		fake.fail('POST', DELETE_MANY, 500);
+		fake.beforeRequest = (call) => {
+			if (!DELETE_MANY.test(call.path)) return;
+			fake.fail('GET', LIST, 401, { times: 99 });
+			controller.abort();
+		};
+		const result = await sweep(fake, range(1, 3).map(target), { signal: controller.signal });
+		expect(result.cancelled).toBe(true);
+		expectOutcomes(result, { ...none, unverified: [1, 2, 3] });
 	});
 });
 

@@ -8,17 +8,19 @@
 	import Button from '../components/Button.svelte';
 	import StepLayout from '../components/StepLayout.svelte';
 	import { buttonClass } from '../components/styles';
-	import { count, OUTCOME_TEXT } from '../format';
+	import TechnicalDetails from '../components/TechnicalDetails.svelte';
+	import { count, type ErrorText, OUTCOME_TEXT } from '../format';
 	import type { SweepSession } from '../session.svelte';
 
 	interface Props {
 		session: SweepSession;
 		result: SweepResult;
 		swept: Conversation[];
+		problem: ErrorText | null;
 		ondiagnostics: () => void;
 	}
 
-	let { session, result, swept, ondiagnostics }: Props = $props();
+	let { session, result, swept, problem, ondiagnostics }: Props = $props();
 
 	const counts = $derived(countOutcomes(result.outcomes));
 	const lines = $derived(
@@ -38,6 +40,12 @@
 </script>
 
 <StepLayout>
+	{#if problem}
+		<div class="mb-4 text-sm">
+			<p><strong>{problem.title}.</strong> {problem.detail}</p>
+			<TechnicalDetails text={problem.technical} />
+		</div>
+	{/if}
 	<ul class="space-y-1 text-sm">
 		{#each lines as [outcome, text] (outcome)}
 			<li>
@@ -48,7 +56,9 @@
 			</li>
 		{/each}
 	</ul>
-	{#if counts.failed > 0}
+	{#if counts.unverified > 0}
+		<p class="mt-3 text-sm">Start over to see which chats are left.</p>
+	{:else if counts.failed > 0}
 		<p class="mt-3 text-sm">Start over to try the ones still there again.</p>
 	{/if}
 	<p class="mt-4 text-sm text-muted">
