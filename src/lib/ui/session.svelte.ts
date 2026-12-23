@@ -128,6 +128,7 @@ export class SweepSession {
 			if (this.#load !== load) return;
 			this.conversations = conversations;
 			this.#listed = true;
+			this.#dropStaleProject();
 			this.loadedAt = this.#deps.now?.() ?? Date.now();
 			this.step = { kind: 'filter' };
 		} catch (error) {
@@ -259,6 +260,14 @@ export class SweepSession {
 			},
 			this.#deps.diagnostics?.recorder.snapshot() ?? NOTHING_RECORDED
 		);
+	}
+
+	/** A project of another account, or one whose chats are all gone, can't stay the filter. */
+	#dropStaleProject() {
+		const { project } = this.filters;
+		if (project.kind !== 'in') return;
+		if (!this.projects.some(({ uuid }) => project.ids.includes(uuid)))
+			this.filters.project = { kind: 'any' };
 	}
 
 	#fail(text: ErrorText) {

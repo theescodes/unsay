@@ -150,6 +150,37 @@ describe('loading', () => {
 	});
 });
 
+describe('the project filter after a reload', () => {
+	const PROJECT = id(8_000);
+	const inProject = { project: { uuid: PROJECT, name: 'Old' } };
+
+	it('is dropped when the other account has no such project', async () => {
+		const { session } = setup({
+			orgs: [organization(), organization({ uuid: OTHER_ORG })],
+			chats: { [ORG]: [conversation(1, inProject)], [OTHER_ORG]: [conversation(2)] }
+		});
+		await session.refresh();
+		session.filters.project = { kind: 'in', ids: [PROJECT] };
+		session.selectOrg(OTHER_ORG);
+		await vi.waitFor(() => expect(session.step.kind).toBe('filter'));
+		expect(session.filters.project).toEqual({ kind: 'any' });
+	});
+
+	it('stays while the project still has chats, and goes with the last one', async () => {
+		const { fake, session } = setup({
+			chats: { [ORG]: [conversation(1, inProject), conversation(2, inProject), conversation(3)] }
+		});
+		await session.refresh();
+		session.filters.project = { kind: 'in', ids: [PROJECT] };
+		fake.drop(ORG, id(1));
+		await session.refresh();
+		expect(uuids(session.matches)).toEqual([id(2)]);
+		fake.drop(ORG, id(2));
+		await session.refresh();
+		expect(session.filters.project).toEqual({ kind: 'any' });
+	});
+});
+
 describe('selection', () => {
 	it('leaves starred chats out until the user opts in', async () => {
 		const { session } = setup({
