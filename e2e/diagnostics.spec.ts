@@ -25,9 +25,10 @@ test.describe('diagnostics', () => {
 			chats: { loaded: 150, projects: 1, inProjects: 10, newestFirst: true },
 			answers: {
 				[LIST]: {
-					items: 'object 150',
-					pages: [100, 50],
-					fields: { project: 'null 140, object 10', 'project.name': 'string 10' }
+					// Each page after the first repeats one chat.
+					items: 'object 152',
+					pages: [100, 51, 1],
+					fields: { project: 'null 142, object 10', 'project.name': 'string 10' }
 				}
 			}
 		});

@@ -23,7 +23,7 @@ describe('listOrganizations', () => {
 });
 
 describe('listConversations', () => {
-	it('reads every page until a short one', async () => {
+	it('reads every page, each starting on the last chat of the one before', async () => {
 		const { fake, api } = setup(250);
 		const loaded: number[] = [];
 		const chats = await api.listConversations(ORG, { onPage: (n) => loaded.push(n) });
@@ -32,32 +32,62 @@ describe('listConversations', () => {
 		expect(new Set(chats.map((c) => c.uuid)).size).toBe(250);
 		expect(listCalls(fake).map((call) => call.path)).toEqual([
 			`/api/organizations/${ORG}/chat_conversations?limit=${PAGE_SIZE}&offset=0`,
-			`/api/organizations/${ORG}/chat_conversations?limit=${PAGE_SIZE}&offset=100`,
-			`/api/organizations/${ORG}/chat_conversations?limit=${PAGE_SIZE}&offset=200`
+			`/api/organizations/${ORG}/chat_conversations?limit=${PAGE_SIZE}&offset=99`,
+			`/api/organizations/${ORG}/chat_conversations?limit=${PAGE_SIZE}&offset=198`,
+			`/api/organizations/${ORG}/chat_conversations?limit=${PAGE_SIZE}&offset=249`
 		]);
-		expect(loaded).toEqual([100, 200, 250]);
+		expect(loaded).toEqual([100, 199, 250]);
 	});
 
-	it('asks for one more page when the last one is exactly full', async () => {
-		const { fake, api } = setup(100);
-		expect(await api.listConversations(ORG)).toHaveLength(100);
-		expect(listCalls(fake)).toHaveLength(2);
+	it('does not take a page shorter than it asked for as the end', async () => {
+		const { fake } = setup(120);
+		const capped: typeof fetch = (input, init) =>
+			fake.fetch((input as string).replace(/limit=\d+/, 'limit=50'), init);
+		expect(await createClaudeApi(capped).listConversations(ORG)).toHaveLength(120);
 	});
 
-	it('lists a chat once even if it moves up while the pages are read', async () => {
+	it.each([0, 1, 2, 99, 100, 101, 199, 200])('lists all of %i chats', async (count) => {
+		expect(await setup(count).api.listConversations(ORG)).toHaveLength(count);
+	});
+
+	it('reads again when a chat moves to the top meanwhile, and misses none', async () => {
 		const { fake, api } = setup(150);
-		// After the first page, chat 150 gets new activity and jumps to the top, which pushes
-		// the last chat of page one onto page two.
+		// After the first page, chat 150 gets new activity and jumps to the top, where this
+		// read has already been.
 		fake.beforeRequest = (call) => {
-			if (call.path.endsWith('offset=100')) {
+			if (call.path.endsWith('offset=99')) {
 				const moved = fake.conversations(ORG).find((c) => c.uuid === id(150));
 				if (moved) moved.updated_at = '2030-01-01T00:00:00.000Z';
 			}
 		};
 		const chats = await api.listConversations(ORG);
 		const ids = chats.map((c) => c.uuid);
-		expect(ids).toHaveLength(new Set(ids).size);
-		expect(ids).toContain(id(100));
+		expect(ids).toHaveLength(150);
+		expect(new Set(ids).size).toBe(150);
+		expect(ids).toContain(id(150));
+	});
+
+	it('reads again when a chat is deleted elsewhere meanwhile, and misses none', async () => {
+		const { fake, api } = setup(150);
+		fake.beforeRequest = (call) => {
+			if (call.path.endsWith('offset=99')) fake.drop(ORG, id(1));
+		};
+		const ids = (await api.listConversations(ORG)).map((c) => c.uuid);
+		expect(ids).toHaveLength(149);
+		expect(ids).toContain(id(101));
+	});
+
+	it('takes the last read as it is when the list never stops moving', async () => {
+		const { fake, api } = setup(150);
+		let next = 1;
+		fake.beforeRequest = (call) => {
+			if (call.path.endsWith('offset=99')) fake.drop(ORG, id(next++));
+		};
+		const ids = (await api.listConversations(ORG)).map((c) => c.uuid);
+		expect(listCalls(fake).filter((call) => call.path.endsWith('offset=0'))).toHaveLength(3);
+		// Dropped before the last read began: an earlier read's copy must not come back.
+		expect(ids).not.toContain(id(1));
+		expect(ids).not.toContain(id(2));
 	});
 
 	it('stops with ApiChangedError instead of looping when the offset is ignored', async () => {
@@ -66,7 +96,7 @@ describe('listConversations', () => {
 			fake.fetch((input as string).replace(/offset=\d+/, 'offset=0'), init);
 		const api = createClaudeApi(ignoringOffset);
 		await expect(api.listConversations(ORG)).rejects.toThrow(ApiChangedError);
-		expect(listCalls(fake)).toHaveLength(2);
+		expect(listCalls(fake)).toHaveLength(6);
 	});
 
 	it('stops with ApiChangedError on a chat it cannot read', async () => {

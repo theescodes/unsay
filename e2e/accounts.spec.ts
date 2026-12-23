@@ -27,7 +27,7 @@ test('loads thousands of chats page by page and deletes them in batches', async 
 		.slice(0, 26)
 		.map((call) => call.path.replace(/^.*\?/, ''));
 	expect(firstLoad).toEqual(
-		Array.from({ length: 26 }, (_, page) => `limit=100&offset=${page * 100}`)
+		Array.from({ length: 26 }, (_, page) => `limit=100&offset=${page * 99}`)
 	);
 	const batches = fake
 		.deleteCalls()

@@ -207,6 +207,21 @@ describe('runSweep: failures', () => {
 		expect(fake.deleteCalls().filter((call) => call.method === 'POST')).toHaveLength(1);
 	});
 
+	it('does not call a chat deleted that the verification nearly skipped', async () => {
+		const fake = claude(150);
+		fake.stubborn.add(id(101));
+		// Another tab deletes a chat between the pages of the re-read, so the rest shifts up.
+		let dropped = false;
+		fake.beforeRequest = (call) => {
+			if (dropped || fake.deleteCalls().length === 0 || !call.path.endsWith('offset=99')) return;
+			dropped = true;
+			fake.drop(ORG, id(1));
+		};
+		const result = await sweep(fake, [target(101)]);
+		expect(dropped).toBe(true);
+		expectOutcomes(result, { ...none, failed: [101] });
+	});
+
 	it('retries a chat on its own when a batch left it behind', async () => {
 		const fake = claude(3);
 		fake.stubborn.add(id(2));
@@ -393,10 +408,11 @@ describe('runSweep: the chat open in this tab', () => {
 
 		expectOutcomes(result, { ...none, deleted: range(1, 5) });
 		const sequence = fake.calls
-			.slice(1)
 			.map((call) =>
 				call.method === 'GET' ? 'list' : `${call.method} ${JSON.stringify(call.body)}`
-			);
+			)
+			// A list takes more than one request; the first one is the check before deleting.
+			.filter((entry, i, all) => i > 0 && !(entry === 'list' && all[i - 1] === 'list'));
 		expect(sequence).toEqual([
 			`POST ${JSON.stringify({ conversation_uuids: [id(1), id(2), id(4), id(5)] })}`,
 			'list',
