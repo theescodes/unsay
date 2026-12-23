@@ -20,7 +20,7 @@ export type Outcome =
 	| 'skipped-starred'
 	/** Still there after every attempt. */
 	| 'failed'
-	/** In a delete request, but the list couldn't be read afterwards: probably gone. */
+	/** In a delete request, but the list couldn't be read afterwards: gone or not. */
 	| 'unverified'
 	/** The run was cancelled, or gave up, before this chat's turn. */
 	| 'not-attempted';

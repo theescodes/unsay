@@ -61,10 +61,12 @@
 	{:else if counts.failed > 0}
 		<p class="mt-3 text-sm">Start over to try the ones still there again.</p>
 	{/if}
-	<p class="mt-4 text-sm text-muted">
-		claude.ai's sidebar can keep showing deleted chats for a few minutes, even after a reload.
-		Opening one of them shows an error; they are gone.
-	</p>
+	{#if counts.deleted > 0}
+		<p class="mt-4 text-sm text-muted">
+			claude.ai's sidebar can keep showing deleted chats for a few minutes, even after a reload.
+			Opening one of them shows an error; they are gone.
+		</p>
+	{/if}
 
 	{#snippet actions()}
 		<Button variant="ghost" class="me-auto" onclick={ondiagnostics}>Diagnostics</Button>
