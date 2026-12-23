@@ -97,7 +97,7 @@ function technicalDetail(error: unknown): string | null {
 		return `${blankIds(error.path)}\n${error.detail}`;
 	}
 	if (error instanceof HttpError) return `${error.status} ${blankIds(error.path)}`;
-	if (error instanceof Error) return `${error.name}: ${error.message}`;
+	if (error instanceof Error) return `${error.name}: ${blankIds(error.message)}`;
 	return null;
 }
 
@@ -144,7 +144,10 @@ export function describeError(error: unknown, deletesStarted: boolean): ErrorTex
 	) {
 		return text("Couldn't reach claude.ai", 'Check your connection, then try again.');
 	}
-	return text('Something went wrong', error instanceof Error ? error.message : String(error));
+	return text(
+		'Something went wrong',
+		blankIds(error instanceof Error ? error.message : String(error))
+	);
 }
 
 export function progressLabel(progress: SweepProgress | null): string {
