@@ -86,9 +86,6 @@ commit messages:
   [docs/store-publishing.md](docs/store-publishing.md).
 - Only the release app creates `v*` tags; a tag ruleset blocks everyone else from creating, moving
   or deleting them. Don't tag by hand, and don't edit `CHANGELOG.md` by hand.
-- While the version is `0.x`, `feat` bumps the minor version, `fix` the patch, and a breaking change
-  also only the minor. `1.0.0` comes with the Chrome Web Store launch, through a
-  `Release-As: 1.0.0` footer in a commit.
 - If publishing fails, use "Re-run failed jobs": the draft release and its tag stay in place until
   it goes through.
 
