@@ -73,7 +73,7 @@ export default defineContentScript({
 		});
 
 		// Tell the background we are here; it answers `open` when a toolbar click on another
-		// page brought this tab to claude.ai.
+		// page opened this tab.
 		const reply = await browser.runtime.sendMessage<Message, ReadyReply | undefined>({
 			type: 'ready'
 		});
