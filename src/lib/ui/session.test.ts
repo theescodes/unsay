@@ -342,18 +342,22 @@ describe('run', () => {
 		expect(session.running).toBe(false);
 	});
 
-	it('does not claim nothing was deleted when the run fails after deleting', async () => {
+	it('keeps the results when the check after deleting fails', async () => {
 		const { fake, session } = setup();
 		await toConfirm(session);
-		// The verification read after the batch fails.
 		fake.beforeRequest = (call) => {
 			if (call.path.endsWith('/delete_many')) fake.fail('GET', /\/chat_conversations$/, 401);
 		};
 		await session.run();
 		const step = session.step;
-		if (step.kind !== 'error') throw new Error(`step is ${step.kind}`);
-		expect(fake.deleteCalls()).toHaveLength(1);
-		expect(step.text.consequence).toMatch(/stopped before it finished/);
+		if (step.kind !== 'done') throw new Error(`step is ${step.kind}`);
+		expect(uuids(step.swept)).toEqual(range(1, 5).map(id));
+		expect(new Set(step.result.outcomes.values())).toEqual(new Set(['unverified']));
+		expect(step.problem?.title).toBe('Not logged in');
+		expect(JSON.parse(session.diagnostics())).toMatchObject({
+			lastRun: { unverified: 5 },
+			lastError: '401 /organizations/…/chat_conversations?limit=100&offset=0'
+		});
 	});
 
 	it('starts over with a fresh list after a run', async () => {

@@ -18,7 +18,8 @@ export type Step =
 	| { kind: 'review' }
 	| { kind: 'confirm' }
 	| { kind: 'running'; progress: SweepProgress | null; cancelling: boolean }
-	| { kind: 'done'; result: SweepResult; swept: Conversation[] }
+	/** `problem`: what ended the run early, or kept it from checking what is gone. */
+	| { kind: 'done'; result: SweepResult; swept: Conversation[]; problem: ErrorText | null }
 	| { kind: 'error'; text: ErrorText };
 
 export interface SessionDeps {
@@ -183,7 +184,7 @@ export class SweepSession {
 
 		const run = new AbortController();
 		this.#run = run;
-		// runSweep re-reads the list before its first delete; a failure there deleted nothing.
+		// runSweep only rejects while re-reading the list, before its first delete.
 		let deletesStarted = false;
 		this.step = { kind: 'running', progress: null, cancelling: false };
 		// A reload would end this content script mid-run.
@@ -202,7 +203,12 @@ export class SweepSession {
 				}
 			});
 			this.#lastRun = result;
-			this.step = { kind: 'done', result, swept };
+			const problem = result.error === null ? null : describeError(result.error, true);
+			if (problem) {
+				console.error('[Unsay] the run stopped early:', result.error);
+				this.#lastError = problem.technical ?? problem.title;
+			}
+			this.step = { kind: 'done', result, swept, problem };
 		} catch (error) {
 			console.error('[Unsay] the run failed:', error);
 			this.#fail(describeError(error, deletesStarted));

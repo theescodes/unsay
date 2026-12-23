@@ -1,6 +1,6 @@
 import type { ClaudeApi } from './api';
 import { type RetryOptions, withRetry } from './backoff';
-import { isAbortError } from './errors';
+import { HttpError, isAbortError } from './errors';
 import type { Conversation } from './schemas';
 
 /** What the user reviewed and confirmed: enough to notice if a chat changed since then. */
@@ -20,7 +20,9 @@ export type Outcome =
 	| 'skipped-starred'
 	/** Still there after every attempt. */
 	| 'failed'
-	/** The run was cancelled before this chat's turn. */
+	/** In a delete request, but the list couldn't be read afterwards: probably gone. */
+	| 'unverified'
+	/** The run was cancelled, or gave up, before this chat's turn. */
 	| 'not-attempted';
 
 export interface SweepProgress {
@@ -52,15 +54,25 @@ export interface SweepOptions extends Pick<RetryOptions, 'sleep' | 'random'> {
 export interface SweepResult {
 	outcomes: Map<string, Outcome>;
 	cancelled: boolean;
+	/** What made the run give up early or kept it from verifying; null if nothing did. */
+	error: unknown;
 }
 
 const BATCH_SIZE = 50;
 const SINGLE_DELETE_CONCURRENCY = 3;
+/**
+ * Chats failing one after another, each after its own retries, before the run gives up. Without a
+ * limit, an outage in a run of 1,000 chats meant thousands of requests over hours.
+ */
+const MAX_FAILURES_IN_A_ROW = 5;
 
 /**
  * Deletes the confirmed chats without trusting any single response: claude.ai's delete
  * endpoints are undocumented, and delete_many accepts unknown ids without failing the batch
  * (docs/api-notes.md). Every outcome is decided by re-reading the list afterwards.
+ *
+ * Rejects only while nothing has been deleted yet; a later error ends the run and is returned
+ * with the outcomes.
  *
  * Invariant: an id is only ever sent to a delete endpoint if it is in `targets` AND in the
  * list fetched at the start of this run, unchanged, and not starred (unless allowed).
@@ -74,9 +86,6 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
 	const outcomes = new Map<string, Outcome>();
 	const targets = [...new Map(options.targets.map((t) => [t.uuid, t])).values()];
 
-	const throwIfCancelled = () => {
-		if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-	};
 	// Only the user's cancel counts as one. Any other AbortError (a browser that reports a
 	// timeout that way) is a failure like the rest, settled by the fallback and the verification;
 	// taken for a cancel, it would report the chats left over as "not touched".
@@ -91,7 +100,7 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
 	} catch (error) {
 		if (!isCancel(error)) throw error;
 		for (const target of targets) outcomes.set(target.uuid, 'not-attempted');
-		return { outcomes, cancelled: true };
+		return { outcomes, cancelled: true, error: null };
 	}
 	const queue: string[] = [];
 	for (const target of targets) {
@@ -105,83 +114,127 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
 
 	const last = options.deleteLast && queue.includes(options.deleteLast) ? options.deleteLast : null;
 	const main = queue.filter((id) => id !== last);
+	/** In a delete request, whatever became of it: without a verification, these may be gone. */
+	const sent = new Set<string>();
+	/** Had their turn in full, so still being there is a failure. */
 	const attempted = new Set<string>();
-	let cancelled = false;
+	let failuresInARow = 0;
 
+	// From here on nothing is thrown: chats may be gone, and the user needs to know which.
+	const ending: { cancelled: boolean; error: unknown } = { cancelled: false, error: null };
+	const ended = () => ending.cancelled || ending.error !== null;
+	const end = (error: unknown) => {
+		if (isCancel(error)) ending.cancelled = true;
+		else ending.error ??= error;
+	};
+
+	const throwIfCancelled = () => {
+		if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+	};
+
+	/** Throws only what ends the run: a cancel, or claude.ai refusing more than this one chat. */
 	async function deleteSingly(ids: readonly string[]) {
 		await eachLimited(ids, SINGLE_DELETE_CONCURRENCY, async (id) => {
 			throwIfCancelled();
+			sent.add(id);
 			try {
 				await withRetry(() => api.deleteOne(orgId, id), retry);
+				failuresInARow = 0;
 			} catch (error) {
-				// Anything but a cancel (a 404 for a chat that is gone already, a 5xx that outlasted
-				// the retries) is settled by the verification.
-				if (isCancel(error)) throw error;
+				if (isCancel(error) || refusesEverything(error)) throw error;
+				// The chat is gone already, as after a batch that failed halfway.
+				if (error instanceof HttpError && error.status === 404) return;
+				// A failure of this chat alone is settled by the verification.
+				if (++failuresInARow >= MAX_FAILURES_IN_A_ROW) throw error;
 			}
 		});
 	}
 
-	async function stillThere(ids: readonly string[]): Promise<Set<string>> {
-		const list = await withRetry(() => api.listConversations(orgId), verifyRetry);
-		const present = new Set(list.map((c) => c.uuid));
-		return new Set(ids.filter((id) => present.has(id)));
+	async function deleteBatch(ids: readonly string[]) {
+		throwIfCancelled();
+		for (const id of ids) sent.add(id);
+		try {
+			await withRetry(() => api.deleteMany(orgId, ids), retry);
+			failuresInARow = 0;
+		} catch (error) {
+			if (isCancel(error) || refusesEverything(error)) throw error;
+			await deleteSingly(ids);
+		}
+	}
+
+	/** Which of `ids` are still in the list; null, and the end of the run, if it can't be read. */
+	async function stillThere(ids: readonly string[]): Promise<Set<string> | null> {
+		try {
+			const list = await withRetry(() => api.listConversations(orgId), verifyRetry);
+			const present = new Set(list.map((c) => c.uuid));
+			return new Set(ids.filter((id) => present.has(id)));
+		} catch (error) {
+			end(error);
+			return null;
+		}
 	}
 
 	// 2. Batches through delete_many; a batch that fails outright is retried one by one.
-	try {
-		for (let i = 0; i < main.length; i += batchSize) {
-			throwIfCancelled();
-			onProgress?.({ phase: 'deleting', done: i, total: main.length });
-			const batch = main.slice(i, i + batchSize);
-			try {
-				await withRetry(() => api.deleteMany(orgId, batch), retry);
-			} catch (error) {
-				if (isCancel(error)) throw error;
-				await deleteSingly(batch);
-			}
-			for (const id of batch) attempted.add(id);
+	for (let i = 0; i < main.length && !ended(); i += batchSize) {
+		const batch = main.slice(i, i + batchSize);
+		if (!signal?.aborted) onProgress?.({ phase: 'deleting', done: i, total: main.length });
+		try {
+			await deleteBatch(batch);
+		} catch (error) {
+			end(error);
 		}
-	} catch (error) {
-		if (!isCancel(error)) throw error;
-		cancelled = true;
+		if (!ending.cancelled) for (const id of batch) attempted.add(id);
 	}
 
 	// 3. Verify; whatever survived gets one more try on its own, then verify again.
 	onProgress?.({ phase: 'verifying', done: 0, total: main.length });
 	let remaining = await stillThere(main);
-	const retryable = [...remaining].filter((id) => attempted.has(id));
-	if (!cancelled && retryable.length > 0) {
+	/** Sent since the last list we could read. */
+	let unverified: ReadonlySet<string> = remaining ? new Set() : sent;
+	const retryable = [...(remaining ?? [])].filter((id) => attempted.has(id));
+	if (!ended() && retryable.length > 0) {
 		onProgress?.({ phase: 'retrying', done: 0, total: retryable.length });
 		try {
 			await deleteSingly(retryable);
 		} catch (error) {
-			if (!isCancel(error)) throw error;
-			cancelled = true;
+			end(error);
 		}
-		remaining = await stillThere(main);
+		const after = await stillThere(main);
+		if (after) remaining = after;
+		else unverified = new Set(retryable);
 	}
 	for (const id of main) {
-		if (!remaining.has(id)) outcomes.set(id, 'deleted');
+		if (remaining && !remaining.has(id)) outcomes.set(id, 'deleted');
+		else if (unverified.has(id)) outcomes.set(id, 'unverified');
 		else outcomes.set(id, attempted.has(id) ? 'failed' : 'not-attempted');
 	}
 
-	// 4. The chat open in this tab, alone and last. If claude.ai reloads the page now, every
-	// other outcome has already been reported through onProgress / the caller's state.
+	// 4. The chat open in this tab, alone and last: if claude.ai reloads the page now, this
+	// script and its results are gone, but every other chat is done and verified.
 	if (last) {
-		if (!cancelled) {
+		if (!ended()) {
 			onProgress?.({ phase: 'final', done: 0, total: 1 });
 			try {
 				await deleteSingly([last]);
 			} catch (error) {
-				if (!isCancel(error)) throw error;
-				cancelled = true;
+				end(error);
 			}
 		}
-		if (cancelled) outcomes.set(last, 'not-attempted');
-		else outcomes.set(last, (await stillThere([last])).size === 0 ? 'deleted' : 'failed');
+		if (!sent.has(last)) outcomes.set(last, 'not-attempted');
+		else {
+			const left = await stillThere([last]);
+			if (!left) outcomes.set(last, 'unverified');
+			else if (left.size === 0) outcomes.set(last, 'deleted');
+			else outcomes.set(last, ending.cancelled ? 'not-attempted' : 'failed');
+		}
 	}
 
-	return { outcomes, cancelled };
+	return { outcomes, ...ending };
+}
+
+/** Not logged in, or still rate-limited after every retry: no other chat would fare better. */
+function refusesEverything(error: unknown): boolean {
+	return error instanceof HttpError && (error.status === 401 || error.status === 429);
 }
 
 export function countOutcomes(outcomes: ReadonlyMap<string, Outcome>): Record<Outcome, number> {
@@ -191,6 +244,7 @@ export function countOutcomes(outcomes: ReadonlyMap<string, Outcome>): Record<Ou
 		'skipped-changed': 0,
 		'skipped-starred': 0,
 		failed: 0,
+		unverified: 0,
 		'not-attempted': 0
 	};
 	for (const outcome of outcomes.values()) counts[outcome]++;
