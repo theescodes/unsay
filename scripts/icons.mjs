@@ -16,7 +16,7 @@
 
 import { readFile, writeFile } from 'node:fs/promises';
 
-import { chromium } from 'playwright';
+import { chromium } from '@playwright/test';
 
 const ICONS = [
 	{ size: 16, src: 'brand/icon-small.svg' },
