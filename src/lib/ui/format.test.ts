@@ -127,6 +127,11 @@ describe('describeError', () => {
 		expect(describeError(new HttpError(500, `/organizations/${id(1)}`), false).technical).toBe(
 			'500 /organizations/…'
 		);
+		const timeout = new DOMException(`no answer: /organizations/${id(1)}/x`, 'TimeoutError');
+		expect(describeError(timeout, false).technical).toBe(
+			'TimeoutError: no answer: /organizations/…/x'
+		);
+		expect(describeError(new Error(`boom ${id(1)}`), false).detail).toBe('boom …');
 	});
 
 	it('only promises that nothing was deleted when no run had started', () => {
