@@ -41,6 +41,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The install below runs code from dependencies; it has no use for the token.
+          persist-credentials: false
 
       # Installs the pnpm that package.json's packageManager pins, the Node above, and the
       # dependencies. require-lockfile fails the job when pnpm-lock.yaml is missing instead of
