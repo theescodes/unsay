@@ -93,9 +93,29 @@ test.describe('when claude.ai misbehaves', () => {
 		await reviewAll(claude, 3);
 		await claude.confirmAndDelete(3);
 		await expect(claude.heading('Stopped')).toBeVisible();
-		await expect(claude.panel.getByText(/^3 chats probably deleted/)).toBeVisible();
+		await expect(claude.panel.getByText(/^3 chats may or may not be deleted/)).toBeVisible();
+		await expect(claude.panel.getByText(/they are gone/)).toBeHidden();
 		await expect(claude.panel.getByText('Not logged in.')).toBeVisible();
 		await expect(claude.panel.getByRole('link', { name: /Download receipt/ })).toBeVisible();
+	});
+
+	test('does not claim a deletion when the login expired before the first delete', async ({
+		claude
+	}) => {
+		claude.allowConsoleError(/^\[Unsay\] the run stopped early/);
+		claude.allowConsoleError(/status of 401/);
+		await claude.open({ chats: [chat(1, 40), chat(2, 41)] });
+		claude.fake.fail('POST', DELETE_MANY, 401);
+		claude.fake.beforeRequest = (call) => {
+			if (DELETE_MANY.test(call.path)) claude.fake.fail('GET', /\/chat_conversations$/, 401);
+		};
+
+		await reviewAll(claude, 2);
+		await claude.confirmAndDelete(2);
+		await expect(claude.heading('Stopped')).toBeVisible();
+		await expect(claude.panel.getByText(/^2 chats may or may not be deleted/)).toBeVisible();
+		await expect(claude.panel.getByText(/they are gone/)).toBeHidden();
+		expect(claude.fake.conversations(ORG)).toHaveLength(2);
 	});
 
 	test('changes after the review are respected', async ({ claude }) => {

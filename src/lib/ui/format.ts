@@ -170,7 +170,7 @@ export function progressLabel(progress: SweepProgress | null): string {
 export const OUTCOME_TEXT: Record<Outcome, string> = {
 	deleted: 'deleted',
 	failed: 'still there after every attempt',
-	unverified: 'probably deleted: claude.ai got the request, but the check afterwards failed',
+	unverified: 'may or may not be deleted: the check afterwards failed',
 	'skipped-changed': 'left alone: used again after your review',
 	'skipped-starred': 'left alone: starred after your review',
 	'already-gone': 'already gone before the run',
