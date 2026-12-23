@@ -135,7 +135,7 @@ svelte-check and eslint. `main` takes rebase merges only.
 ## Architecture in 30 seconds
 
 - `src/entrypoints/background.ts` — a toolbar click toggles the panel in the current tab, or
-  takes the tab to claude.ai first.
+  opens claude.ai in a new tab first.
 - `src/entrypoints/claude.content/` — the content script on claude.ai: mounts the Svelte panel
   in a shadow root, so claude.ai's styles and ours never meet.
 - `src/lib/core/` — plain TypeScript that decides what gets deleted: API client, filters,

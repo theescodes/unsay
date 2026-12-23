@@ -6,5 +6,5 @@ export interface ReadyReply {
 	open: boolean;
 }
 
-/** Where a toolbar click outside claude.ai takes the tab. */
+/** What a toolbar click outside claude.ai opens in a new tab. */
 export const CLAUDE_HOME = 'https://claude.ai/recents';
