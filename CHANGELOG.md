@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.0.2](https://github.com/theescodes/unsay/compare/v1.0.1...v1.0.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **core:** give up on an outage and keep the results of a run ([cdc1fe1](https://github.com/theescodes/unsay/commit/cdc1fe1eb0505a4e6b5770bd3d7310e805863573))
+* **core:** notice when the chat list moves while it is read ([caadd10](https://github.com/theescodes/unsay/commit/caadd1047c1e9ab3098d89f2e04fb0680458f9c9))
+* **deps:** update cross-spawn and fast-uri in the lockfile ([44b7105](https://github.com/theescodes/unsay/commit/44b71051bef09122e724fb58ad53a9ad3864ddad))
+* open claude.ai in a new tab from the toolbar ([59ff323](https://github.com/theescodes/unsay/commit/59ff32368280aa1b22dfbe1e91a67715caa771b2))
+* **ui:** blank ids in every error message ([b4522a6](https://github.com/theescodes/unsay/commit/b4522a6d006448b38d7a3dc16cd7afe0d531b0af))
+* **ui:** don't call unverified chats probably deleted ([8e6c064](https://github.com/theescodes/unsay/commit/8e6c0643ae0601c1a46a15b73e35d46b79851be9))
+* **ui:** drop a project filter whose project is gone ([21ff4c6](https://github.com/theescodes/unsay/commit/21ff4c60affda2c5bfc24f596cdc9bed656f27e1))
+
 ## [1.0.1](https://github.com/theescodes/unsay/compare/v1.0.0...v1.0.1) (2026-11-14)
 
 
